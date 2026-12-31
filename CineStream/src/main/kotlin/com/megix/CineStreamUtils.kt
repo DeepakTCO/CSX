@@ -370,25 +370,50 @@ suspend fun checkPosterAvailable(posterUrl: String? = null): String? {
     }
 }
 
+private val tvdbDataCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, ExtractedMediaData?>>()
+private const val META_CACHE_TTL_MS = 30L * 60L * 1000L
+
 suspend fun getTvdbData(tvType: String, imdbId: String? = null): ExtractedMediaData? {
-    if (imdbId == null) return null
-    val primaryUrl = "https://aiometadata.elfhosted.com/stremio/9197a4a9-2f5b-4911-845e-8704c520bdf7/meta/$tvType/$imdbId.json"
-    var jsonText = try {
-        app.get(primaryUrl, timeout = 6L).text
-    } catch (e: Exception) {
-        ""
+    if (imdbId.isNullOrBlank() || imdbId == "null") return null
+    val cacheKey = "$tvType|$imdbId"
+    val now = System.currentTimeMillis()
+    tvdbDataCache[cacheKey]?.let { (ts, cached) ->
+        if (now - ts < META_CACHE_TTL_MS) return cached
     }
+    val primaryUrl = "https://aiometadata.elfhosted.com/stremio/9197a4a9-2f5b-4911-845e-8704c520bdf7/meta/$tvType/$imdbId.json"
+    var jsonText = withTimeoutOrNull(1_800L) {
+        try {
+            app.get(
+                primaryUrl,
+                cacheTime = 60,
+                cacheUnit = java.util.concurrent.TimeUnit.MINUTES,
+                timeout = 2L,
+            ).text
+        } catch (_: Exception) {
+            ""
+        }
+    }.orEmpty()
 
     if (jsonText.isEmpty()) {
         val fallbackUrl = "https://94c8cb9f702d-tmdb-addon.baby-beamup.club/meta/$tvType/$imdbId.json"
-        jsonText = try {
-            app.get(fallbackUrl, timeout = 6L).text
-        } catch (e: Exception) {
-            ""
-        }
+        jsonText = withTimeoutOrNull(1_800L) {
+            try {
+                app.get(
+                    fallbackUrl,
+                    cacheTime = 60,
+                    cacheUnit = java.util.concurrent.TimeUnit.MINUTES,
+                    timeout = 2L,
+                ).text
+            } catch (_: Exception) {
+                ""
+            }
+        }.orEmpty()
     }
 
-    if (jsonText.isEmpty()) return null
+    if (jsonText.isEmpty()) {
+        tvdbDataCache[cacheKey] = now to null
+        return null
+    }
 
     val root = JSONObject(jsonText)
     val meta = root.optJSONObject("meta") ?: return null
@@ -418,7 +443,9 @@ suspend fun getTvdbData(tvType: String, imdbId: String? = null): ExtractedMediaD
         }
     } else null
 
-    return ExtractedMediaData(castList, posterUrl, backgroundUrl, logoUrl)
+    return ExtractedMediaData(castList, posterUrl, backgroundUrl, logoUrl).also {
+        tvdbDataCache[cacheKey] = now to it
+    }
 }
 
 fun buildMagnetString(stream: TorrentioStream): String {

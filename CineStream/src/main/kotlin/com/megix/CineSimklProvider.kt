@@ -215,7 +215,13 @@ class CineSimklProvider: MainAPI() {
             } else  {
                 apiUrl + request.data + "&client_id=$auth&page=$page"
             }
-             val data = app.get(url, headers = headers)
+             val data = app.get(
+                 url,
+                 headers = headers,
+                 cacheTime = 30,
+                 cacheUnit = java.util.concurrent.TimeUnit.MINUTES,
+                 timeout = 6L,
+             )
                 .parsedSafe<Array<SimklResponse>>()?.mapNotNull {
                     val allratings = it.ratings
                     val score = allratings?.mal?.rating ?: allratings?.imdb?.rating
@@ -241,14 +247,23 @@ class CineSimklProvider: MainAPI() {
         var res = app.get(
             "$apiUrl/$simklType/$simklId?client_id=$auth2&extended=full",
             headers = headers,
-            allowRedirects = false
+            allowRedirects = false,
+            cacheTime = 60,
+            cacheUnit = java.util.concurrent.TimeUnit.MINUTES,
+            timeout = 6L,
         )
 
         if(res.code in 300..399) {
             var location = res.headers["Location"] ?: res.headers["location"]
             if(location != null) {
                 if(!location.contains("extended=full")) location += "&extended=full"
-                res = app.get(fixUrl(location, apiUrl), headers = headers)
+                res = app.get(
+                    fixUrl(location, apiUrl),
+                    headers = headers,
+                    cacheTime = 60,
+                    cacheUnit = java.util.concurrent.TimeUnit.MINUTES,
+                    timeout = 6L,
+                )
             }
         }
 
@@ -269,7 +284,7 @@ class CineSimklProvider: MainAPI() {
         val malId = ids?.mal?.toIntOrNull()
         val tmdbId = ids?.tmdb?.toIntOrNull()
         val imdbId = ids?.imdb
-        val anilist_meta = anilistId?.let { getAniListInfo(it) }
+        val anilist_meta = anilistId?.let { kotlinx.coroutines.withTimeoutOrNull(2_000L) { getAniListInfo(it) } }
         val rawEnTitle = anilist_meta?.title ?: json.en_title ?: json.title
         val enTitle = rawEnTitle.decodeHtml()
         val rawOriginalTitle = anilist_meta?.romajiTitle ?: json.title

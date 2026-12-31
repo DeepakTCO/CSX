@@ -6,14 +6,18 @@ import com.lagradost.cloudstream3.CloudStreamApp.Companion.getKey
 import com.lagradost.cloudstream3.plugins.CloudstreamPlugin
 import com.lagradost.cloudstream3.plugins.Plugin
 import com.megix.settings.Settings
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.launch
 
 @CloudstreamPlugin
 open class CineStream: Plugin() {
     override fun load(context: Context) {
 
-        // Load dynamic API URLs once
-        runBlocking { init() }
+        // Load dynamic API URLs asynchronously so startup/Home never blocks on GitHub.
+        kotlinx.coroutines.CoroutineScope(
+            kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO
+        ).launch {
+            init()
+        }
 
         // Seed seen-providers on every load so reinstalls/updates
         // don't treat existing providers as new

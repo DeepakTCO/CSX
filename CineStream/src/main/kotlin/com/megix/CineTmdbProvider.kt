@@ -9,6 +9,9 @@ import com.lagradost.cloudstream3.utils.AppUtils.parseJson
 import com.lagradost.cloudstream3.LoadResponse.Companion.addImdbId
 import com.lagradost.cloudstream3.LoadResponse.Companion.addTrailer
 import com.megix.CineStreamExtractors.invokeAllSources
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 
 class CineTmdbProvider: MainAPI() {
     override var name = "CineTmdb"
@@ -118,7 +121,12 @@ class CineTmdbProvider: MainAPI() {
             "$apiUrl/tv/${data.id}?api_key=$apiKey&append_to_response=$append"
         }
 
-        val res = app.get(resUrl).parsedSafe<MediaDetail>()
+        val res = app.get(
+            resUrl,
+            cacheTime = 60,
+            cacheUnit = java.util.concurrent.TimeUnit.MINUTES,
+            timeout = 6L,
+        ).parsedSafe<MediaDetail>()
             ?: throw ErrorLoadingException("Invalid Json Response")
         val title = res.title ?: res.name ?: return null
         val poster = getOriImageUrl(res.posterPath)
@@ -144,14 +152,6 @@ class CineTmdbProvider: MainAPI() {
             )
         } ?: emptyList()
 
-        val logo = fetchTmdbLogoUrl(
-            apiUrl,
-            apiKey,
-            type,
-            res.id,
-            "en"
-        )
-
         val recommendations =
             res.recommendations?.results?.mapNotNull { media -> media.toSearchResponse() }
 
@@ -165,48 +165,61 @@ class CineTmdbProvider: MainAPI() {
 
          if (type == TvType.TvSeries) {
             val lastSeason = res.last_episode_to_air?.season_number
-            val episodes = res.seasons?.filter { it.seasonNumber != 0 }?.mapNotNull { season ->
-                app.get("$apiUrl/${data.type}/${data.id}/season/${season.seasonNumber}?api_key=$apiKey")
-                    .parsedSafe<MediaDetailEpisodes>()?.episodes?.map { eps ->
-                        newEpisode(
-                            LinkData(
-                                data.id,
-                                res.external_ids?.imdb_id,
-                                res.external_ids?.tvdb_id,
-                                data.type,
-                                eps.seasonNumber,
-                                eps.episodeNumber,
-                                eps.id,
-                                title = title,
-                                year = season.airDate?.split("-")?.first()?.toIntOrNull(),
-                                orgTitle = orgTitle,
-                                isAnime = isAnime,
-                                airedYear = year,
-                                lastSeason = lastSeason,
-                                epsTitle = eps.name,
-                                jpTitle = res.alternative_titles?.results?.find { it.iso_3166_1 == "JP" }?.title,
-                                date = season.airDate,
-                                airedDate = res.releaseDate ?: res.firstAirDate,
-                                isAsian = isAsian,
-                                isBollywood = isBollywood,
-                                isCartoon = isCartoon,
-                                alttitle = res.title,
-                                nametitle = res.name
-                            ).toJson()
-                        ) {
-                            this.name = eps.name
-                            // eps.name + if (isUpcoming(eps.airDate)) " • [UPCOMING]" else ""
-                            this.season = eps.seasonNumber
-                            this.episode = eps.episodeNumber
-                            this.posterUrl = getImageUrl(eps.stillPath) ?: "https://github.com/SaurabhKaperwan/Utils/raw/refs/heads/main/missing_thumbnail.png"
-                            this.score = Score.from10(eps.voteAverage)
-                            this.description = eps.overview
-                            this.runTime = eps.runtime
-                        }.apply {
-                            this.addDate(eps.airDate)
-                        }
+            val (logo, episodes) = kotlinx.coroutines.coroutineScope {
+                val logoDeferred = async {
+                    kotlinx.coroutines.withTimeoutOrNull(2_000L) {
+                        fetchTmdbLogoUrl(apiUrl, apiKey, type, res.id, "en")
                     }
-            }?.flatten() ?: listOf()
+                }
+                val seasonsDeferred = res.seasons?.filter { it.seasonNumber != 0 }?.map { season ->
+                    async {
+                        app.get(
+                            "$apiUrl/${data.type}/${data.id}/season/${season.seasonNumber}?api_key=$apiKey",
+                            cacheTime = 60,
+                            cacheUnit = java.util.concurrent.TimeUnit.MINUTES,
+                            timeout = 6L,
+                        ).parsedSafe<MediaDetailEpisodes>()?.episodes?.map { eps ->
+                            newEpisode(
+                                LinkData(
+                                    data.id,
+                                    res.external_ids?.imdb_id,
+                                    res.external_ids?.tvdb_id,
+                                    data.type,
+                                    eps.seasonNumber,
+                                    eps.episodeNumber,
+                                    eps.id,
+                                    title = title,
+                                    year = season.airDate?.split("-")?.first()?.toIntOrNull(),
+                                    orgTitle = orgTitle,
+                                    isAnime = isAnime,
+                                    airedYear = year,
+                                    lastSeason = lastSeason,
+                                    epsTitle = eps.name,
+                                    jpTitle = res.alternative_titles?.results?.find { it.iso_3166_1 == "JP" }?.title,
+                                    date = season.airDate,
+                                    airedDate = res.releaseDate ?: res.firstAirDate,
+                                    isAsian = isAsian,
+                                    isBollywood = isBollywood,
+                                    isCartoon = isCartoon,
+                                    alttitle = res.title,
+                                    nametitle = res.name
+                                ).toJson()
+                            ) {
+                                this.name = eps.name
+                                this.season = eps.seasonNumber
+                                this.episode = eps.episodeNumber
+                                this.posterUrl = getImageUrl(eps.stillPath) ?: "https://github.com/SaurabhKaperwan/Utils/raw/refs/heads/main/missing_thumbnail.png"
+                                this.score = Score.from10(eps.voteAverage)
+                                this.description = eps.overview
+                                this.runTime = eps.runtime
+                            }.apply {
+                                this.addDate(eps.airDate)
+                            }
+                        } ?: emptyList()
+                    }
+                }.orEmpty()
+                logoDeferred.await() to seasonsDeferred.awaitAll().flatten()
+            }
 
             return newAnimeLoadResponse(title, url, if(isAnime) TvType.Anime else TvType.TvSeries) {
                 addEpisodes(DubStatus.Subbed, episodes)
@@ -226,6 +239,9 @@ class CineTmdbProvider: MainAPI() {
                 addImdbId(imdbId)
             }
         } else {
+            val logo = kotlinx.coroutines.withTimeoutOrNull(2_000L) {
+                fetchTmdbLogoUrl(apiUrl, apiKey, type, res.id, "en")
+            }
             return newMovieLoadResponse(
                 title,
                 url,

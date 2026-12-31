@@ -35,7 +35,11 @@ open class CineStreamProvider : MainAPI() {
     override var lang = "en"
     // override val providerType = ProviderType.MetaProvider
     override val hasDownloadSupport = true
-    private val skipMap: MutableMap<String, Int> = mutableMapOf()
+    private val skipMap: MutableMap<String, Int> = java.util.concurrent.ConcurrentHashMap()
+    private val homeCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, HomePageResponse>>()
+    private val loadCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, LoadResponse>>()
+    private val homeCacheTtlMs = 15L * 60L * 1000L
+    private val loadCacheTtlMs = 30L * 60L * 1000L
     val cinemeta_url = "https://v3-cinemeta.strem.io"
     val kitsu_url = "https://anime-kitsu.strem.fun"
     val haglund_url = "https://arm.haglund.dev/api/v2"
@@ -86,10 +90,19 @@ open class CineStreamProvider : MainAPI() {
         page: Int,
         request: MainPageRequest
     ): HomePageResponse {
-        if(page == 1) skipMap.clear()
-        val skip = skipMap[request.name] ?: 0
+        val cacheKey = "${request.name}#$page"
+        val now = System.currentTimeMillis()
+        homeCache[cacheKey]?.let { (ts, cached) ->
+            if (now - ts < homeCacheTtlMs) return cached
+        }
+        val skip = if (page == 1) 0 else (skipMap[request.name] ?: 0)
         val newRequestData = request.data.replace("###", skip.toString())
-        val json = app.get("$newRequestData.json").text
+        val json = app.get(
+            "$newRequestData.json",
+            cacheTime = 30,
+            cacheUnit = java.util.concurrent.TimeUnit.MINUTES,
+            timeout = 6L,
+        ).text
         val movies = tryParseJson<Home>(json) ?: return newHomePageResponse(
             list = HomePageList(
                 name = request.name,
@@ -115,7 +128,9 @@ open class CineStreamProvider : MainAPI() {
                 list = home,
             ),
             hasNext = movies.hasMore
-        )
+        ).also {
+            homeCache[cacheKey] = now to it
+        }
     }
 
     override suspend fun search(query: String): List<SearchResponse> = coroutineScope {
@@ -164,6 +179,10 @@ open class CineStreamProvider : MainAPI() {
     }
 
     override suspend fun load(url: String): LoadResponse? {
+        val now = System.currentTimeMillis()
+        loadCache[url]?.let { (ts, cached) ->
+            if (now - ts < loadCacheTtlMs) return cached
+        }
         val movie = parseJson<PassData>(url)
         val tvtype = movie.type
         var id = movie.id
@@ -174,13 +193,18 @@ open class CineStreamProvider : MainAPI() {
         val isKitsu = if(meta_url == kitsu_url) true else false
         val kitsuId = if(isKitsu) id.substringAfter("kitsu:") else null
         id = if(isKitsu) id.replace(":", "%3A") else id
-        val json = app.get("$meta_url/meta/$tvtype/$id.json").text
+        val json = app.get(
+            "$meta_url/meta/$tvtype/$id.json",
+            cacheTime = 60,
+            cacheUnit = java.util.concurrent.TimeUnit.MINUTES,
+            timeout = 6L,
+        ).text
         val movieData = tryParseJson<ResponseData>(json)?.meta
         if(isKitsu && id.contains("mal")) {
            id = movieData?.id ?: id
         }
 
-        val externalIds = if(isKitsu) getExternalIds(kitsuId,"kitsu") else  null
+        val externalIds = if(isKitsu) kotlinx.coroutines.withTimeoutOrNull(2_500L) { getExternalIds(kitsuId,"kitsu") } else null
         val malId = if(externalIds != null) externalIds.myanimelist else null
         val anilistId = if(externalIds != null) externalIds.anilist else null
 
@@ -201,7 +225,7 @@ open class CineStreamProvider : MainAPI() {
         val actors = if(isKitsu) {
             null
         } else {
-           getTvdbData(tvtype, id)?.cast
+           kotlinx.coroutines.withTimeoutOrNull(2_000L) { getTvdbData(tvtype, id)?.cast }
         }
 
         val country = movieData?.country ?: ""
@@ -251,7 +275,7 @@ open class CineStreamProvider : MainAPI() {
                 addAniListId(anilistId)
                 addMalId(malId)
                 addImdbId(id)
-            }
+            }.also { loadCache[url] = now to it }
         }
         else {
             val episodes = movieData?.videos
@@ -304,7 +328,7 @@ open class CineStreamProvider : MainAPI() {
                 addAniListId(anilistId)
                 addMalId(malId)
                 addImdbId(id)
-            }
+            }.also { loadCache[url] = now to it }
         }
     }
 

@@ -69,6 +69,7 @@ object CineStreamExtractors {
     ) {
 
         Log.d("res", "$res")
+        init()
 
         val emittedHttpLinks = java.util.concurrent.atomic.AtomicInteger(0)
         val trackedCallback: (ExtractorLink) -> Unit = { link ->
@@ -109,6 +110,7 @@ object CineStreamExtractors {
     ) {
 
         Log.d("res", "$res")
+        init()
 
         val emittedHttpLinks = java.util.concurrent.atomic.AtomicInteger(0)
         val trackedCallback: (ExtractorLink) -> Unit = { link ->

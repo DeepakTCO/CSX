@@ -65,7 +65,14 @@ private var _apiConfig: JSONObject? = null
 suspend fun init() {
     if (_apiConfig != null) return
     _apiConfig = runCatching {
-        JSONObject(app.get("https://raw.githubusercontent.com/SaurabhKaperwan/Utils/refs/heads/main/urls.json").text)
+        JSONObject(
+            app.get(
+                "https://raw.githubusercontent.com/SaurabhKaperwan/Utils/refs/heads/main/urls.json",
+                cacheTime = 6,
+                cacheUnit = java.util.concurrent.TimeUnit.HOURS,
+                timeout = 4L,
+            ).text
+        )
     }.getOrElse {
         Log.e("CineStream", "Error loading dynamic API URLs: ${it.message}")
         JSONObject()
