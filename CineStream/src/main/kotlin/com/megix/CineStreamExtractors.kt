@@ -47,6 +47,21 @@ object CineStreamExtractors {
     private val cfMutexMap = ConcurrentHashMap<String, Mutex>()
     private val cfKillerMap = ConcurrentHashMap<String, CloudflareKiller>()
 
+    private val ENGLISH_FIRST_WAVE1_KEYS = listOf(
+        "p_showbox",
+        "p_4khdhub",
+        "p_uhdmovies",
+        "p_videasy",
+        "p_vidfastpro",
+        "p_vidcore",
+        "p_cinejoy",
+        "p_primesrc",
+        "p_vaplayer",
+        "p_moviebox",
+        "p_hdhub4u",
+        "p_moviesdrive",
+    ).withIndex().associate { it.value to it.index }
+
     suspend fun invokeAllSources(
         res: AllLoadLinksData,
         subtitleCallback: (SubtitleFile) -> Unit,
@@ -65,7 +80,11 @@ object CineStreamExtractors {
 
         val stremioMap = getDynamicStremioMap(res.imdbId, res.season, res.episode, subtitleCallback, trackedCallback)
 
-        val executionList = Settings.activeProviderOrder.mapNotNull { key ->
+        val prioritizedKeys = Settings.activeProviderOrder.sortedBy { key ->
+            ENGLISH_FIRST_WAVE1_KEYS[key] ?: Int.MAX_VALUE
+        }
+
+        val executionList = prioritizedKeys.mapNotNull { key ->
             ProviderRegistry.builtInProviders.find { it.key == key }?.executeStandard?.let { action ->
                 suspend { this.action(res, subtitleCallback, trackedCallback) }
             } ?: stremioMap[key]
@@ -101,7 +120,11 @@ object CineStreamExtractors {
 
         val stremioMap = getDynamicStremioMap(res.imdbId, res.imdbSeason, res.imdbEpisode, subtitleCallback, trackedCallback)
 
-        val executionList = Settings.activeProviderOrder.mapNotNull { key ->
+        val prioritizedKeys = Settings.activeProviderOrder.sortedBy { key ->
+            ENGLISH_FIRST_WAVE1_KEYS[key] ?: Int.MAX_VALUE
+        }
+
+        val executionList = prioritizedKeys.mapNotNull { key ->
             ProviderRegistry.builtInProviders.find { it.key == key }?.executeAnime?.let { action ->
                 suspend { this.action(res, subtitleCallback, trackedCallback) }
             } ?: stremioMap[key]
@@ -3778,7 +3801,7 @@ object CineStreamExtractors {
 
         val type = if(season != null) "tv" else "movie"
 
-        val servers = listOf("ipcloud", "dcloud", "tik", "turkce", "hindiv3")
+        val servers = listOf("ipcloud", "dcloud", "tik")
 
         servers.safeAmap { server ->
             val serverUrl = buildString {
