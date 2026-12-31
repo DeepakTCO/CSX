@@ -1,6 +1,6 @@
 [
     {
-        "url": "https://raw.githubusercontent.com/DeepakTCO/CSX/951c43f0dde7ebf717dfdd01210cd0d2d4086acf/Bollyflix.cs3",
+        "url": "https://raw.githubusercontent.com/DeepakTCO/CSX/builds/Bollyflix.cs3",
         "status": 1,
         "version": 33,
         "name": "Bollyflix",
@@ -23,16 +23,16 @@
         "fileHash": "sha256-bcd71ae4b3b4638e0c8f5e8077d698f84beba2c90162f13ff3cfeb1e1a1dc36f"
     },
     {
-        "url": "https://raw.githubusercontent.com/DeepakTCO/CSX/951c43f0dde7ebf717dfdd01210cd0d2d4086acf/CineStream.cs3",
+        "url": "https://raw.githubusercontent.com/DeepakTCO/CSX/builds/CineStream.cs3",
         "status": 1,
-        "version": 490,
+        "version": 491,
         "name": "CineStream",
         "internalName": "CineStream",
         "authors": [
             "megix"
         ],
         "description": "One stop solution for Movies, Series, Anime, AsianDrama and Torrents",
-        "fileSize": 705818,
+        "fileSize": 707555,
         "repositoryUrl": "https://github.com/DeepakTCO/CSX",
         "language": "en",
         "tvTypes": [
@@ -44,10 +44,10 @@
         ],
         "iconUrl": "https://github.com/SaurabhKaperwan/CSX/raw/refs/heads/master/CineStream/icon.png",
         "apiVersion": 1,
-        "fileHash": "sha256-4e25be6c0a51015976bd495e47b4b8a16578e9c048aebbff446494b6af45e35d"
+        "fileHash": "sha256-a2d6271394677204ae7112a7261b910cb371a21d1e3b6a5b285625c14b6df23c"
     },
     {
-        "url": "https://raw.githubusercontent.com/DeepakTCO/CSX/951c43f0dde7ebf717dfdd01210cd0d2d4086acf/MoviesDrive.cs3",
+        "url": "https://raw.githubusercontent.com/DeepakTCO/CSX/builds/MoviesDrive.cs3",
         "status": 1,
         "version": 33,
         "name": "MoviesDrive",
@@ -70,7 +70,7 @@
         "fileHash": "sha256-860b1624240a77737f1ba3f19e1d38927806ec7c4ee779551d77b21bc9a4c347"
     },
     {
-        "url": "https://raw.githubusercontent.com/DeepakTCO/CSX/951c43f0dde7ebf717dfdd01210cd0d2d4086acf/Moviesmod.cs3",
+        "url": "https://raw.githubusercontent.com/DeepakTCO/CSX/builds/Moviesmod.cs3",
         "status": 1,
         "version": 33,
         "name": "Moviesmod",
@@ -92,7 +92,7 @@
         "fileHash": "sha256-41db331db855a9fbd371ddd25bb959e1bc5c720643fcf2177228e585adb34ede"
     },
     {
-        "url": "https://raw.githubusercontent.com/DeepakTCO/CSX/951c43f0dde7ebf717dfdd01210cd0d2d4086acf/VegaMovies.cs3",
+        "url": "https://raw.githubusercontent.com/DeepakTCO/CSX/builds/VegaMovies.cs3",
         "status": 1,
         "version": 82,
         "name": "VegaMovies",
