@@ -1,0 +1,9 @@
+{
+  "name": "DeepakTCO CSX (Smart CineStream)",
+  "description": "Fork of CSX with two-wave staged loading and per-provider timeouts",
+  "iconUrl": "https://wsrv.nl/?url=https://avatars.githubusercontent.com/u/91174352&mask=circle",
+  "manifestVersion": 2,
+  "pluginLists": [
+    "https://raw.githubusercontent.com/DeepakTCO/CSX/builds/plugins.json"
+  ]
+}
