@@ -2614,11 +2614,16 @@ object CineStreamExtractors {
     ) {
         val (seasonSlug, episodeSlug) = getEpisodeSlug(season, episode)
         val titleSlug = title?.replace(" ", ".")
+        val gramToken = Settings.getGramCinemaToken() ?: return
+        if (Settings.isJwtExpired(gramToken)) {
+            Log.w("Bollywood", "Skipping GramCinema: saved Bearer token is expired")
+            return
+        }
         val headers = mapOf(
             "Origin" to bollywoodBaseAPI,
             "Referer" to "$bollywoodBaseAPI/",
             "User-Agent" to USER_AGENT,
-            "Authorization" to "Bearer ${Settings.getGramCinemaToken() ?: return}"
+            "Authorization" to "Bearer $gramToken"
         )
         Log.d("Bollywood", "Headers: $headers")
         val url = if (season == null) {
@@ -2626,11 +2631,16 @@ object CineStreamExtractors {
         } else {
             "$bollywoodAPI/mix_media_files/search?q=${titleSlug}.S${seasonSlug}E${episodeSlug}&page=1"
         }
-        val response = app.get(
+        val searchResp = app.get(
             url,
             headers = headers,
             timeout = 300000
-        ).text
+        )
+        if (searchResp.code == 401 || searchResp.code >= 400) {
+            Log.w("Bollywood", "GramCinema search failed with HTTP ${searchResp.code}")
+            return
+        }
+        val response = searchResp.text
         Log.d("Bollywood", "Response: $response")
         val jsonObject = JSONObject(response)
         if (!jsonObject.has("files")) return
@@ -2640,11 +2650,17 @@ object CineStreamExtractors {
             .map { filesArray.getJSONObject(it) }
             .filter { item -> !item.optString("file_name").contains(".$titleSlug") }
             .take(5)
-            .map { item ->
-                item to app.get(
+            .mapNotNull { item ->
+                val genResp = app.get(
                     "$bollywoodAPI/genLink?type=mix_media&id=${item.optString("id")}",
                     headers = headers
-                ).text
+                )
+                if (genResp.code == 401 || genResp.code >= 400) {
+                    Log.w("Bollywood", "GramCinema genLink failed with HTTP ${genResp.code}")
+                    null
+                } else {
+                    item to genResp.text
+                }
             }
             .forEach { (item, res) ->
                 val fileName = item.optString("file_name")
@@ -2666,6 +2682,11 @@ object CineStreamExtractors {
                     ) {
                         this.quality = getIndexQuality(fileName)
                         this.referer = bollywoodBaseAPI
+                        this.headers = mapOf(
+                            "Origin" to bollywoodBaseAPI,
+                            "Referer" to "$bollywoodBaseAPI/",
+                            "User-Agent" to USER_AGENT,
+                        )
                     }
                 )
             }

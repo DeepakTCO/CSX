@@ -550,6 +550,19 @@ internal object SettingsDialog {
                 setTextColor(theme.TEXT_PRIMARY)
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             })
+            if (Settings.getGramCinemaToken() != null && Settings.isGramCinemaTokenExpired()) {
+                addView(TextView(context).apply {
+                    text = "⚠ Expired"
+                    textSize = 10f; setTypeface(null, android.graphics.Typeface.BOLD)
+                    setTextColor(Color.parseColor("#F59E0B"))
+                    setPadding(8.dp(context), 3.dp(context), 8.dp(context), 3.dp(context))
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        cornerRadius = 10.dp(context).toFloat()
+                        setColor(Color.parseColor("#2A1A05"))
+                        setStroke(1.dp(context), Color.parseColor("#92400E"))
+                    }
+                })
+            }
         })
 
         // ── GramCinema token input ───────────────────────────────

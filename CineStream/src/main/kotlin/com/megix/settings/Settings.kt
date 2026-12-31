@@ -240,6 +240,25 @@ object Settings {
     fun getGramCinemaToken(): String?       = getKey<String>(GRAMCINEMA_TOKEN_KEY)?.takeIf { it.isNotBlank() }
     fun clearGramCinemaToken()              = setKey(GRAMCINEMA_TOKEN_KEY, null)
 
+    fun isJwtExpired(token: String?, leewaySeconds: Long = 60L): Boolean {
+        val raw = token?.removePrefix("Bearer ")?.removePrefix("bearer ")?.trim() ?: return false
+        val parts = raw.split('.')
+        if (parts.size < 2) return false
+        return runCatching {
+            val decoded = android.util.Base64.decode(
+                parts[1],
+                android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP
+            )
+            val json = org.json.JSONObject(String(decoded, Charsets.UTF_8))
+            if (!json.has("exp")) return@runCatching false
+            val expSec = json.optLong("exp", 0L)
+            if (expSec <= 0L) return@runCatching false
+            expSec <= (System.currentTimeMillis() / 1000L) + leewaySeconds
+        }.getOrDefault(false)
+    }
+
+    fun isGramCinemaTokenExpired(): Boolean = isJwtExpired(getGramCinemaToken())
+
     // ── Entry point ──────────────────────────────────────────
     fun showSettingsDialog(context: Context, onSave: () -> Unit) =
         SettingsDialog.show(context, onSave)
