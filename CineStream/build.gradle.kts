@@ -1,17 +1,20 @@
 import org.jetbrains.kotlin.konan.properties.Properties
 
-version = 487
+version = 488
 android {
     defaultConfig {
         val properties = Properties()
-        properties.load(project.rootProject.file("local.properties").inputStream())
+        val propsFile = project.rootProject.file("local.properties")
+        if (propsFile.exists()) {
+            propsFile.inputStream().use { properties.load(it) }
+        }
         android.buildFeatures.buildConfig=true
-        buildConfigField("String", "SIMKL_API", "\"${properties.getProperty("SIMKL_API")}\"")
-        buildConfigField("String", "TMDB_KEY", "\"${properties.getProperty("TMDB_KEY")}\"")
-        buildConfigField("String", "CASTLE_KEY", "\"${properties.getProperty("CASTLE_KEY")}\"")
-        buildConfigField("String", "MOVIEBLAST_TOKEN", "\"${properties.getProperty("MOVIEBLAST_TOKEN")}\"")
-        buildConfigField("String", "MOVIEBLAST_API", "\"${properties.getProperty("MOVIEBLAST_API")}\"")
-        buildConfigField("String", "MOVIEBLAST_KEY", "\"${properties.getProperty("MOVIEBLAST_KEY")}\"")
+        buildConfigField("String", "SIMKL_API", "\"${properties.getProperty("SIMKL_API") ?: ""}\"")
+        buildConfigField("String", "TMDB_KEY", "\"${properties.getProperty("TMDB_KEY") ?: ""}\"")
+        buildConfigField("String", "CASTLE_KEY", "\"${properties.getProperty("CASTLE_KEY") ?: ""}\"")
+        buildConfigField("String", "MOVIEBLAST_TOKEN", "\"${properties.getProperty("MOVIEBLAST_TOKEN") ?: ""}\"")
+        buildConfigField("String", "MOVIEBLAST_API", "\"${properties.getProperty("MOVIEBLAST_API") ?: ""}\"")
+        buildConfigField("String", "MOVIEBLAST_KEY", "\"${properties.getProperty("MOVIEBLAST_KEY") ?: ""}\"")
     }
 }
 

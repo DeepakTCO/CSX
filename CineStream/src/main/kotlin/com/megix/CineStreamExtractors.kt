@@ -55,15 +55,32 @@ object CineStreamExtractors {
 
         Log.d("res", "$res")
 
-        val stremioMap = getDynamicStremioMap(res.imdbId, res.season, res.episode, subtitleCallback, callback)
+        val emittedHttpLinks = java.util.concurrent.atomic.AtomicInteger(0)
+        val trackedCallback: (ExtractorLink) -> Unit = { link ->
+            if (link.type != ExtractorLinkType.MAGNET && link.type != ExtractorLinkType.TORRENT) {
+                emittedHttpLinks.incrementAndGet()
+            }
+            callback(link)
+        }
+
+        val stremioMap = getDynamicStremioMap(res.imdbId, res.season, res.episode, subtitleCallback, trackedCallback)
 
         val executionList = Settings.activeProviderOrder.mapNotNull { key ->
             ProviderRegistry.builtInProviders.find { it.key == key }?.executeStandard?.let { action ->
-                suspend { this.action(res, subtitleCallback, callback) }
+                suspend { this.action(res, subtitleCallback, trackedCallback) }
             } ?: stremioMap[key]
         }
 
-        runLimitedAsync(concurrency = Settings.getConcurrency(), *executionList.toTypedArray())
+        runStagedWaves(
+            concurrency = Settings.getConcurrency(),
+            tasks = executionList,
+            emittedLinkCount = { emittedHttpLinks.get() },
+            wave1Size = 8,
+            wave1TimeoutMs = 6_500L,
+            wave2TimeoutMs = 8_000L,
+            wave2MinLinksThreshold = 4,
+            wave2HeadStartMs = 1_400L,
+        )
     }
 
     suspend fun invokeAllAnimeSources(
@@ -74,15 +91,32 @@ object CineStreamExtractors {
 
         Log.d("res", "$res")
 
-        val stremioMap = getDynamicStremioMap(res.imdbId, res.imdbSeason, res.imdbEpisode, subtitleCallback, callback)
+        val emittedHttpLinks = java.util.concurrent.atomic.AtomicInteger(0)
+        val trackedCallback: (ExtractorLink) -> Unit = { link ->
+            if (link.type != ExtractorLinkType.MAGNET && link.type != ExtractorLinkType.TORRENT) {
+                emittedHttpLinks.incrementAndGet()
+            }
+            callback(link)
+        }
+
+        val stremioMap = getDynamicStremioMap(res.imdbId, res.imdbSeason, res.imdbEpisode, subtitleCallback, trackedCallback)
 
         val executionList = Settings.activeProviderOrder.mapNotNull { key ->
             ProviderRegistry.builtInProviders.find { it.key == key }?.executeAnime?.let { action ->
-                suspend { this.action(res, subtitleCallback, callback) }
+                suspend { this.action(res, subtitleCallback, trackedCallback) }
             } ?: stremioMap[key]
         }
 
-        runLimitedAsync(concurrency = Settings.getConcurrency(), *executionList.toTypedArray())
+        runStagedWaves(
+            concurrency = Settings.getConcurrency(),
+            tasks = executionList,
+            emittedLinkCount = { emittedHttpLinks.get() },
+            wave1Size = 8,
+            wave1TimeoutMs = 6_500L,
+            wave2TimeoutMs = 8_000L,
+            wave2MinLinksThreshold = 4,
+            wave2HeadStartMs = 1_400L,
+        )
     }
 
     private fun getDynamicStremioMap(

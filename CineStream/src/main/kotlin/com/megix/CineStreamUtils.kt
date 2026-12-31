@@ -21,6 +21,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 // Network
 import java.net.*
@@ -577,14 +578,17 @@ suspend fun <A, B> Iterable<A>.safeAmap(
 
 suspend fun runLimitedAsync(
     concurrency: Int = 7,
-    vararg tasks: suspend () -> Unit
+    vararg tasks: suspend () -> Unit,
+    taskTimeoutMs: Long = 7_500L,
 ) = supervisorScope {
-    val semaphore = Semaphore(concurrency)
+    val semaphore = Semaphore(concurrency.coerceAtLeast(1))
     tasks.map { task ->
         async<Unit>(Dispatchers.IO) {
             semaphore.withPermit {
                 try {
-                    task()
+                    withTimeoutOrNull(taskTimeoutMs) {
+                        task()
+                    } ?: Log.w("runLimitedAsync", "Provider timed out after ${taskTimeoutMs}ms")
                 } catch (e: CancellationException) {
                     if (!isActive) throw e
                 } catch (e: Throwable) {
@@ -593,6 +597,64 @@ suspend fun runLimitedAsync(
             }
         }
     }.awaitAll()
+}
+
+/**
+ * Executes enabled CineStream providers in two staged waves:
+ * - Wave 1 launches the top [wave1Size] providers immediately with a tight timeout.
+ * - Wave 2 waits briefly ([wave2HeadStartMs]) and launches in parallel if Wave 1 hasn't
+ *   already produced [wave2MinLinksThreshold] HTTP links — or runs as a fallback pool
+ *   after Wave 1 settles so rare titles still get full coverage without rate-limit contention.
+ */
+suspend fun runStagedWaves(
+    concurrency: Int,
+    tasks: List<suspend () -> Unit>,
+    emittedLinkCount: () -> Int,
+    wave1Size: Int = 8,
+    wave1TimeoutMs: Long = 6_500L,
+    wave2TimeoutMs: Long = 8_000L,
+    wave2MinLinksThreshold: Int = 4,
+    wave2HeadStartMs: Long = 1_400L,
+) = supervisorScope {
+    if (tasks.isEmpty()) return@supervisorScope
+    val cappedConcurrency = concurrency.coerceIn(1, 10)
+    val wave1 = tasks.take(wave1Size)
+    val wave2 = tasks.drop(wave1Size)
+
+    if (wave2.isEmpty()) {
+        runLimitedAsync(cappedConcurrency, *wave1.toTypedArray(), taskTimeoutMs = wave1TimeoutMs)
+        return@supervisorScope
+    }
+
+    val wave1Job = async(Dispatchers.IO) {
+        runLimitedAsync(cappedConcurrency, *wave1.toTypedArray(), taskTimeoutMs = wave1TimeoutMs)
+    }
+
+    // Give Wave 1 a short clean head-start before piling on Wave 2 scrapers.
+    var elapsed = 0L
+    val step = 150L
+    while (wave1Job.isActive && elapsed < wave2HeadStartMs) {
+        if (emittedLinkCount() >= wave2MinLinksThreshold) break
+        delay(step)
+        elapsed += step
+    }
+
+    val wave2Job = if (emittedLinkCount() < wave2MinLinksThreshold) {
+        // Wave 1 is slow or sparse: kick off Wave 2 right away with capped concurrency.
+        async(Dispatchers.IO) {
+            runLimitedAsync(cappedConcurrency.coerceAtMost(6), *wave2.toTypedArray(), taskTimeoutMs = wave2TimeoutMs)
+        }
+    } else {
+        null
+    }
+
+    wave1Job.await()
+    if (wave2Job != null) {
+        wave2Job.await()
+    } else if (emittedLinkCount() < 12) {
+        // Wave 1 finished cleanly; still fetch Wave 2 softly if pool isn't already rich.
+        runLimitedAsync(cappedConcurrency.coerceAtMost(6), *wave2.toTypedArray(), taskTimeoutMs = wave2TimeoutMs)
+    }
 }
 
 fun getEpisodeSlug(
