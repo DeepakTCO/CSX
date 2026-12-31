@@ -85,8 +85,8 @@ jobs:
           git config --local user.name "GitHub Actions"
           git add .
           if [[ -n $(git status -s) ]]; then
-            git commit --amend -m "Build $GITHUB_SHA" || git commit -m "Build $GITHUB_SHA"
-            git push --force
+            git commit -m "Build $GITHUB_SHA"
+            git push
           else
             echo "No changes to push"
           fi
