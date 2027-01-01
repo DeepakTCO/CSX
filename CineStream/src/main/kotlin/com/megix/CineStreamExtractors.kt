@@ -51,6 +51,8 @@ object CineStreamExtractors {
         "p_showbox",
         "p_4khdhub",
         "p_uhdmovies",
+        "p_vegamovies",
+        "p_moviesmod",
         "p_videasy",
         "p_vidfastpro",
         "p_vidcore",
@@ -62,6 +64,149 @@ object CineStreamExtractors {
         "p_moviesdrive",
     ).withIndex().associate { it.value to it.index }
 
+    private val ANIME_WAVE1_KEYS = listOf(
+        "p_reanime",
+        "p_just4anime",
+        "p_animesalt",
+        "p_av1encodes",
+        "p_moviesdrive",
+        "p_showbox",
+        "p_moviebox",
+        "p_hdhub4u",
+    ).withIndex().associate { it.value to it.index }
+
+    // ── In-memory adaptive provider health / circuit breaker ──────────
+    private data class ProviderHealth(
+        val consecutiveFailures: Int = 0,
+        val cooldownUntilMs: Long = 0L,
+        val lastSuccessMs: Long = 0L,
+    )
+
+    private const val PROVIDER_COOLDOWN_MS = 30L * 60L * 1000L // 30 min
+    private val providerHealthMap = ConcurrentHashMap<String, ProviderHealth>()
+
+    private fun isProviderCoolingDown(key: String): Boolean {
+        val h = providerHealthMap[key] ?: return false
+        return h.cooldownUntilMs > System.currentTimeMillis()
+    }
+
+    private fun recordProviderOutcome(key: String, emittedLinks: Int, threw: Boolean) {
+        val now = System.currentTimeMillis()
+        providerHealthMap.compute(key) { _, prev ->
+            if (emittedLinks > 0 && !threw) {
+                ProviderHealth(consecutiveFailures = 0, cooldownUntilMs = 0L, lastSuccessMs = now)
+            } else {
+                val nextFail = (prev?.consecutiveFailures ?: 0) + 1
+                val until = if (threw && nextFail >= 3) now + PROVIDER_COOLDOWN_MS
+                else if (nextFail >= 5) now + (PROVIDER_COOLDOWN_MS / 2L)
+                else (prev?.cooldownUntilMs ?: 0L)
+                ProviderHealth(
+                    consecutiveFailures = nextFail,
+                    cooldownUntilMs = until,
+                    lastSuccessMs = prev?.lastSuccessMs ?: 0L,
+                )
+            }
+        }
+    }
+
+    // ── Cross-episode search / page-ID cache ──────────────────────────
+    private data class CachedSearchValue(val value: String, val savedAtMs: Long)
+    private const val SEARCH_CACHE_TTL_MS = 60L * 60L * 1000L // 60 min
+    private const val SEARCH_CACHE_MAX_SIZE = 200
+    private val searchIdCache = ConcurrentHashMap<String, CachedSearchValue>()
+
+    private fun getCachedSearch(cacheKey: String): String? {
+        val entry = searchIdCache[cacheKey] ?: return null
+        if (System.currentTimeMillis() - entry.savedAtMs > SEARCH_CACHE_TTL_MS) {
+            searchIdCache.remove(cacheKey)
+            return null
+        }
+        return entry.value.takeIf { it.isNotBlank() }
+    }
+
+    private fun putCachedSearch(cacheKey: String, value: String?) {
+        if (value.isNullOrBlank()) return
+        if (searchIdCache.size >= SEARCH_CACHE_MAX_SIZE) {
+            val now = System.currentTimeMillis()
+            searchIdCache.entries.removeIf { now - it.value.savedAtMs > SEARCH_CACHE_TTL_MS }
+            if (searchIdCache.size >= SEARCH_CACHE_MAX_SIZE) {
+                searchIdCache.keys.firstOrNull()?.let { searchIdCache.remove(it) }
+            }
+        }
+        searchIdCache[cacheKey] = CachedSearchValue(value, System.currentTimeMillis())
+    }
+
+    // ── Quality inference & canonical URL dedupe ──────────────────────
+    private fun canonicalEmitKey(url: String): String =
+        url.trim().substringBefore('#').trimEnd('/').lowercase()
+
+    private fun inferQualityFromText(text: String): Int = when {
+        Regex("""\b(2160p|4k|uhd)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text) -> Qualities.P2160.value
+        Regex("""\b(1440p|2k|qhd)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text) -> Qualities.P1440.value
+        Regex("""\b(1080p|fhd)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text) -> Qualities.P1080.value
+        Regex("""\b(720p|hd)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text) -> Qualities.P720.value
+        Regex("""\b(480p|sd)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text) -> Qualities.P480.value
+        else -> Qualities.Unknown.value
+    }
+
+    private suspend fun enrichLinkIfNeeded(link: ExtractorLink): ExtractorLink {
+        val inferred = if (link.quality <= 0) {
+            inferQualityFromText("${link.name} ${link.url}")
+        } else link.quality
+        val needsQuality = link.quality <= 0 && inferred > 0
+        val needsUa = link.headers.keys.none { it.equals("User-Agent", ignoreCase = true) }
+        val needsRef = link.referer.isNotBlank() && link.headers.keys.none { it.equals("Referer", ignoreCase = true) }
+        if (!needsQuality && !needsUa && !needsRef) return link
+
+        val mergedHeaders = link.headers.toMutableMap()
+        if (needsUa) mergedHeaders["User-Agent"] = USER_AGENT
+        if (needsRef) mergedHeaders["Referer"] = link.referer
+        return newExtractorLink(
+            source = link.source,
+            name = link.name,
+            url = link.url,
+            type = link.type,
+        ) {
+            this.quality = inferred
+            this.referer = link.referer
+            this.headers = mergedHeaders
+            this.extractorData = link.extractorData
+        }
+    }
+
+    private fun wrapTrackedTask(
+        key: String,
+        action: suspend ((ExtractorLink) -> Unit) -> Unit,
+        seenUrls: MutableSet<String>,
+        emittedHttpLinks: java.util.concurrent.atomic.AtomicInteger,
+        downstream: (ExtractorLink) -> Unit,
+    ): suspend () -> Unit = {
+        val perProviderCount = java.util.concurrent.atomic.AtomicInteger(0)
+        val providerCallback: (ExtractorLink) -> Unit = { rawLink ->
+            val dedupeKey = canonicalEmitKey(rawLink.url)
+            if (dedupeKey.isNotBlank() && seenUrls.add(dedupeKey)) {
+                perProviderCount.incrementAndGet()
+                if (rawLink.type != ExtractorLinkType.MAGNET && rawLink.type != ExtractorLinkType.TORRENT) {
+                    emittedHttpLinks.incrementAndGet()
+                }
+                downstream(rawLink)
+            }
+        }
+        var threw = false
+        try {
+            action(providerCallback)
+        } catch (t: Throwable) {
+            if (t !is kotlinx.coroutines.CancellationException) {
+                threw = true
+                Log.w("CSXWave", "Provider $key failed: ${t.message}")
+            } else {
+                throw t
+            }
+        } finally {
+            recordProviderOutcome(key, perProviderCount.get(), threw)
+        }
+    }
+
     suspend fun invokeAllSources(
         res: AllLoadLinksData,
         subtitleCallback: (SubtitleFile) -> Unit,
@@ -71,35 +216,71 @@ object CineStreamExtractors {
         Log.d("res", "$res")
         init()
 
+        val seenUrls = ConcurrentHashMap.newKeySet<String>()
         val emittedHttpLinks = java.util.concurrent.atomic.AtomicInteger(0)
-        val trackedCallback: (ExtractorLink) -> Unit = { link ->
-            if (link.type != ExtractorLinkType.MAGNET && link.type != ExtractorLinkType.TORRENT) {
-                emittedHttpLinks.incrementAndGet()
+        val trackedStremioCb: (ExtractorLink) -> Unit = { rawLink ->
+            val dedupeKey = canonicalEmitKey(rawLink.url)
+            if (dedupeKey.isNotBlank() && seenUrls.add(dedupeKey)) {
+                if (rawLink.type != ExtractorLinkType.MAGNET && rawLink.type != ExtractorLinkType.TORRENT) {
+                    emittedHttpLinks.incrementAndGet()
+                }
+                callback(rawLink)
             }
-            callback(link)
         }
+        val stremioMap = getDynamicStremioMap(res.imdbId, res.season, res.episode, subtitleCallback, trackedStremioCb)
 
-        val stremioMap = getDynamicStremioMap(res.imdbId, res.season, res.episode, subtitleCallback, trackedCallback)
-
-        val prioritizedKeys = Settings.activeProviderOrder.sortedBy { key ->
-            ENGLISH_FIRST_WAVE1_KEYS[key] ?: Int.MAX_VALUE
-        }
+        val prioritizedKeys = Settings.activeProviderOrder.sortedWith(
+            compareBy<String>(
+                { key -> if (isProviderCoolingDown(key)) 1 else 0 },
+                { key -> ENGLISH_FIRST_WAVE1_KEYS[key] ?: Int.MAX_VALUE },
+            )
+        )
 
         val executionList = prioritizedKeys.mapNotNull { key ->
-            ProviderRegistry.builtInProviders.find { it.key == key }?.executeStandard?.let { action ->
-                suspend { this.action(res, subtitleCallback, trackedCallback) }
-            } ?: stremioMap[key]
+            val providerAction = ProviderRegistry.builtInProviders.find { it.key == key }?.executeStandard
+            if (providerAction != null) {
+                wrapTrackedTask(
+                    key = key,
+                    action = { cb ->
+                        val enrichingCb: (ExtractorLink) -> Unit = { link ->
+                            val inferred = if (link.quality <= 0) inferQualityFromText("${link.name} ${link.url}") else link.quality
+                            val needsQuality = link.quality <= 0 && inferred > 0
+                            val needsUa = link.headers.keys.none { it.equals("User-Agent", ignoreCase = true) }
+                            val needsRef = link.referer.isNotBlank() && link.headers.keys.none { it.equals("Referer", ignoreCase = true) }
+                            if (!needsQuality && !needsUa && !needsRef) {
+                                cb(link)
+                            } else {
+                                kotlinx.coroutines.runBlocking { cb(enrichLinkIfNeeded(link)) }
+                            }
+                        }
+                        this.providerAction(res, subtitleCallback, enrichingCb)
+                    },
+                    seenUrls = seenUrls,
+                    emittedHttpLinks = emittedHttpLinks,
+                    downstream = callback,
+                )
+            } else {
+                stremioMap[key]?.let { stremioAction ->
+                    wrapTrackedTask(
+                        key = key,
+                        action = { stremioAction() },
+                        seenUrls = seenUrls,
+                        emittedHttpLinks = emittedHttpLinks,
+                        downstream = callback,
+                    )
+                }
+            }
         }
 
         runStagedWaves(
             concurrency = Settings.getConcurrency(),
             tasks = executionList,
             emittedLinkCount = { emittedHttpLinks.get() },
-            wave1Size = 8,
-            wave1TimeoutMs = 6_500L,
-            wave2TimeoutMs = 8_000L,
+            wave1Size = 10,
+            wave1TimeoutMs = 4_500L,
+            wave2TimeoutMs = 5_500L,
             wave2MinLinksThreshold = 4,
-            wave2HeadStartMs = 1_400L,
+            wave2HeadStartMs = 600L,
         )
     }
 
@@ -112,35 +293,71 @@ object CineStreamExtractors {
         Log.d("res", "$res")
         init()
 
+        val seenUrls = ConcurrentHashMap.newKeySet<String>()
         val emittedHttpLinks = java.util.concurrent.atomic.AtomicInteger(0)
-        val trackedCallback: (ExtractorLink) -> Unit = { link ->
-            if (link.type != ExtractorLinkType.MAGNET && link.type != ExtractorLinkType.TORRENT) {
-                emittedHttpLinks.incrementAndGet()
+        val trackedStremioCb: (ExtractorLink) -> Unit = { rawLink ->
+            val dedupeKey = canonicalEmitKey(rawLink.url)
+            if (dedupeKey.isNotBlank() && seenUrls.add(dedupeKey)) {
+                if (rawLink.type != ExtractorLinkType.MAGNET && rawLink.type != ExtractorLinkType.TORRENT) {
+                    emittedHttpLinks.incrementAndGet()
+                }
+                callback(rawLink)
             }
-            callback(link)
         }
+        val stremioMap = getDynamicStremioMap(res.imdbId, res.imdbSeason, res.imdbEpisode, subtitleCallback, trackedStremioCb)
 
-        val stremioMap = getDynamicStremioMap(res.imdbId, res.imdbSeason, res.imdbEpisode, subtitleCallback, trackedCallback)
-
-        val prioritizedKeys = Settings.activeProviderOrder.sortedBy { key ->
-            ENGLISH_FIRST_WAVE1_KEYS[key] ?: Int.MAX_VALUE
-        }
+        val prioritizedKeys = Settings.activeProviderOrder.sortedWith(
+            compareBy<String>(
+                { key -> if (isProviderCoolingDown(key)) 1 else 0 },
+                { key -> ANIME_WAVE1_KEYS[key] ?: Int.MAX_VALUE },
+            )
+        )
 
         val executionList = prioritizedKeys.mapNotNull { key ->
-            ProviderRegistry.builtInProviders.find { it.key == key }?.executeAnime?.let { action ->
-                suspend { this.action(res, subtitleCallback, trackedCallback) }
-            } ?: stremioMap[key]
+            val providerAction = ProviderRegistry.builtInProviders.find { it.key == key }?.executeAnime
+            if (providerAction != null) {
+                wrapTrackedTask(
+                    key = key,
+                    action = { cb ->
+                        val enrichingCb: (ExtractorLink) -> Unit = { link ->
+                            val inferred = if (link.quality <= 0) inferQualityFromText("${link.name} ${link.url}") else link.quality
+                            val needsQuality = link.quality <= 0 && inferred > 0
+                            val needsUa = link.headers.keys.none { it.equals("User-Agent", ignoreCase = true) }
+                            val needsRef = link.referer.isNotBlank() && link.headers.keys.none { it.equals("Referer", ignoreCase = true) }
+                            if (!needsQuality && !needsUa && !needsRef) {
+                                cb(link)
+                            } else {
+                                kotlinx.coroutines.runBlocking { cb(enrichLinkIfNeeded(link)) }
+                            }
+                        }
+                        this.providerAction(res, subtitleCallback, enrichingCb)
+                    },
+                    seenUrls = seenUrls,
+                    emittedHttpLinks = emittedHttpLinks,
+                    downstream = callback,
+                )
+            } else {
+                stremioMap[key]?.let { stremioAction ->
+                    wrapTrackedTask(
+                        key = key,
+                        action = { stremioAction() },
+                        seenUrls = seenUrls,
+                        emittedHttpLinks = emittedHttpLinks,
+                        downstream = callback,
+                    )
+                }
+            }
         }
 
         runStagedWaves(
             concurrency = Settings.getConcurrency(),
             tasks = executionList,
             emittedLinkCount = { emittedHttpLinks.get() },
-            wave1Size = 8,
-            wave1TimeoutMs = 6_500L,
-            wave2TimeoutMs = 8_000L,
+            wave1Size = 10,
+            wave1TimeoutMs = 4_500L,
+            wave2TimeoutMs = 5_500L,
             wave2MinLinksThreshold = 4,
-            wave2HeadStartMs = 1_400L,
+            wave2HeadStartMs = 600L,
         )
     }
 
@@ -717,7 +934,7 @@ object CineStreamExtractors {
         val url = if (sourceName == "Hdmovielover") "$api/${if (isMovie) "movie?imdbid=$imdbId" else "series?imdbid=$imdbId&s=$season&e=$episode"}"
                 else "$api/stream/${if (isMovie) "movie/$imdbId" else "series/$imdbId:$season:$episode"}.json"
 
-        parseJson<StreamifyResponse>(app.get(url, timeout = 50000L).text).streams.forEach { s ->
+        parseJson<StreamifyResponse>(app.get(url, timeout = 8L).text).streams.forEach { s ->
             val title = s.title ?: ""
             val name = s.name ?: title
             val streamUrl = s.url ?: return@forEach
@@ -1196,13 +1413,13 @@ object CineStreamExtractors {
         subtitleCallback: (SubtitleFile) -> Unit,
         callback: (ExtractorLink) -> Unit
     ) {
-        app.get("$hindMoviezAPI/?s=$id", timeout = 5000L).document.select("h2.entry-title > a").safeAmap {
+        app.get("$hindMoviezAPI/?s=$id", timeout = 8L).document.select("h2.entry-title > a").safeAmap {
 
-            val doc = app.get(it.attr("href"), timeout = 5000L).document
+            val doc = app.get(it.attr("href"), timeout = 8L).document
             if(episode == null) {
                 doc.select("a.maxbutton").safeAmap {
 
-                    val res = app.get(it.attr("href"), timeout = 5000L).document
+                    val res = app.get(it.attr("href"), timeout = 8L).document
 
                     val link = res.selectFirst("a.get-link-btn")
                         ?.attr("href")
@@ -1221,7 +1438,7 @@ object CineStreamExtractors {
                 doc.select("a.maxbutton").safeAmap {
                     val text = it.parent()?.parent()?.previousElementSibling()?.text() ?: ""
                     if(text.contains("Season $season")) {
-                        val res = app.get(it.attr("href"), timeout = 5000L).document
+                        val res = app.get(it.attr("href"), timeout = 8L).document
                         val link = res.select("h3 > a")
                             .getOrNull(episode-1)
                             ?.attr("href")
@@ -1445,7 +1662,7 @@ object CineStreamExtractors {
         val selector = if(episode != null) "a.download-link:matches((?i)(episode $episode\\b))" else "a.download-link"
         val aTag = doc.selectFirst(selector)
         val epUrl = aTag?.attr("href") ?: return
-        val res = app.get(tokyoInsiderAPI + epUrl, timeout = 500L).document
+        val res = app.get(tokyoInsiderAPI + epUrl, timeout = 8L).document
         res.select("div.c_h2 > div > a").map {
             val name = it.text()
             val url = it.attr("href")
@@ -1636,7 +1853,7 @@ object CineStreamExtractors {
             "$api/stream/series/$id:$season:$episode.json"
         }
 
-        val res = app.get(url, timeout = 200L).parsedSafe<TorrentioResponse>()
+        val res = app.get(url, timeout = 8L).parsedSafe<TorrentioResponse>()
 
         res?.streams?.forEach { stream ->
 
@@ -1995,13 +2212,16 @@ object CineStreamExtractors {
         subtitleCallback: (SubtitleFile) -> Unit,
         callback: (ExtractorLink) -> Unit,
     ) {
-        val document = app.get("$fourkhdhubAPI/?s=$title").document
-        val link = document.select("div.card-grid > a").firstOrNull { element ->
-            val content = element.selectFirst("div.movie-card-content")?.text()?.lowercase() ?: return@firstOrNull false
-            val matchTitle = title?.lowercase()?.let { it in content } ?: true
-            val matchYear = year?.toString()?.lowercase()?.let { it in content } ?: true
-            matchTitle && matchYear
-        }?.attr("href") ?: return
+        val cacheKey4k = "4khd|${title?.lowercase()?.trim()}|${year ?: ""}"
+        val link = getCachedSearch(cacheKey4k) ?: run {
+            val document = app.get("$fourkhdhubAPI/?s=$title", timeout = 8L).document
+            document.select("div.card-grid > a").firstOrNull { element ->
+                val content = element.selectFirst("div.movie-card-content")?.text()?.lowercase() ?: return@firstOrNull false
+                val matchTitle = title?.lowercase()?.let { it in content } ?: true
+                val matchYear = year?.toString()?.lowercase()?.let { it in content } ?: true
+                matchTitle && matchYear
+            }?.attr("href")?.also { putCachedSearch(cacheKey4k, it) }
+        } ?: return
 
         Log.d("4Khdhub", "matched: $fourkhdhubAPI$link")
 
@@ -2065,7 +2285,7 @@ object CineStreamExtractors {
         subtitleCallback: (SubtitleFile) -> Unit,
     ) {
         val url = if(season != null) "$WYZIESubsAPI/search?id=$id&season=$season&episode=$episode&source=all&key=${Settings.getWyzieSubsKey() ?: return}" else "$WYZIESubsAPI/search?id=$id&source=all&key=${Settings.getWyzieSubsKey() ?: return}"
-        val json = app.get(url, timeout = 10000).text
+        val json = app.get(url, timeout = 8).text
         Log.d("WyzieSubs", "Received subtitle response: $json")
         val data = parseJson<ArrayList<WYZIESubtitle>>(json)
 
@@ -2186,18 +2406,28 @@ object CineStreamExtractors {
         subtitleCallback: (SubtitleFile) -> Unit,
         callback: (ExtractorLink) -> Unit
     ) {
-        val url = "$moviesdriveAPI/search.php?q=$imdbId"
-        val jsonString = app.get(url).text
-        val root = JSONObject(jsonString)
-        if (!root.has("hits")) return
-        val hits = root.getJSONArray("hits")
-
-        for (i in 0 until hits.length()) {
-            val hit = hits.getJSONObject(i)
-            val doc = hit.getJSONObject("document")
-            val currentImdbId = doc.optString("imdb_id")
-            if(imdbId == currentImdbId) {
-                val matchedItem = moviesdriveAPI + doc.optString("permalink")
+        val cacheKeyMd = "mdrive|${imdbId?.trim()}"
+        val matchedItems: List<String> = getCachedSearch(cacheKeyMd)?.let { listOf(it) } ?: run {
+            val url = "$moviesdriveAPI/search.php?q=$imdbId"
+            val jsonString = app.get(url, timeout = 8L).text
+            val root = JSONObject(jsonString)
+            if (!root.has("hits")) return
+            val hits = root.getJSONArray("hits")
+            val found = mutableListOf<String>()
+            for (i in 0 until hits.length()) {
+                val hit = hits.getJSONObject(i)
+                val doc = hit.getJSONObject("document")
+                val currentImdbId = doc.optString("imdb_id")
+                if (imdbId == currentImdbId) {
+                    val m = moviesdriveAPI + doc.optString("permalink")
+                    found.add(m)
+                }
+            }
+            if (found.isNotEmpty()) putCachedSearch(cacheKeyMd, found.first())
+            found
+        }
+        for (matchedItem in matchedItems) {
+            run {
 
                 Log.d("Moviesdrive", "matchedItem: $matchedItem")
 
@@ -2251,9 +2481,12 @@ object CineStreamExtractors {
         callback: (ExtractorLink) -> Unit,
         subtitleCallback: (SubtitleFile) -> Unit
     ) {
-        val url = app.get("$uhdmoviesAPI/search/$title $year").document
+        val cacheKeyUhd = "uhd|${title?.lowercase()?.trim()}|${year ?: ""}"
+        val url = getCachedSearch(cacheKeyUhd) ?: app.get("$uhdmoviesAPI/search/$title $year", timeout = 8L).document
             .select("article div.entry-image a").attr("href")
-        val doc = app.get(url).document
+            .also { putCachedSearch(cacheKeyUhd, it) }
+        if (url.isBlank()) return
+        val doc = app.get(url, timeout = 8L).document
 
         val selector = if (season == null) {
             "div.entry-content p:matches($year)"
@@ -2457,14 +2690,14 @@ object CineStreamExtractors {
             "$PrimeSrcApi/api/v1/s?imdb=$imdbId&season=$season&episode=$episode&type=tv"
         }
 
-        val serverJson = app.get(url, timeout = 30, headers = headers).text
+        val serverJson = app.get(url, timeout = 8, headers = headers).text
 
         val serverList = tryParseJson<PrimeSrcServerList>(serverJson) ?: return
 
         serverList.servers?.safeAmap {
             Log.d("Primesrc", "it: $it")
             val rawServerJson = cfGet("$PrimeSrcApi/api/v1/l?key=${it.key}", headers).text
-            //val rawServerJson = app.get("$PrimeSrcApi/api/v1/l?key=${it.key}", timeout = 30, headers = headers).text
+            //val rawServerJson = app.get("$PrimeSrcApi/api/v1/l?key=${it.key}", timeout = 8, headers = headers).text
             val jsonObject = JSONObject(rawServerJson)
             loadSourceNameExtractor("PrimeWire", jsonObject.optString("link",""), PrimeSrcApi, subtitleCallback, callback)
         }
@@ -2486,13 +2719,13 @@ object CineStreamExtractors {
         }
 
         val seacrhUrl = "$projectfreetvAPI/data/browse/?lang=3&keyword=$query&year=$year&networks=&rating=&votes=&genre=&country=&cast=&directors=&type=&order_by=&page=1&limit=1"
-        val searchJson = app.get(seacrhUrl, referer = projectfreetvAPI, timeout = 60L).text
+        val searchJson = app.get(seacrhUrl, referer = projectfreetvAPI, timeout = 8L).text
         val searchObject = JSONObject(searchJson)
         val moviesArray = searchObject.getJSONArray("movies")
         if (moviesArray.length() == 0) return
         val id = moviesArray.getJSONObject(0).getString("_id")
         if(id.isEmpty()) return
-        val jsonString = app.get("$projectfreetvAPI/data/watch/?_id=$id", referer = projectfreetvAPI, timeout = 60L).text
+        val jsonString = app.get("$projectfreetvAPI/data/watch/?_id=$id", referer = projectfreetvAPI, timeout = 8L).text
 
         val rootObject = JSONObject(jsonString)
 
@@ -2634,7 +2867,7 @@ object CineStreamExtractors {
         val searchResp = app.get(
             url,
             headers = headers,
-            timeout = 300000
+            timeout = 8
         )
         if (searchResp.code == 401 || searchResp.code >= 400) {
             Log.w("Bollywood", "GramCinema search failed with HTTP ${searchResp.code}")
@@ -2915,7 +3148,7 @@ object CineStreamExtractors {
 
         Log.d("StreamioStreams", "url: $url")
 
-        val json = app.get(url, timeout = 100000L).text
+        val json = app.get(url, timeout = 8L).text
 
         Log.d("StreamioStreams", "json: $json")
 
@@ -2975,7 +3208,7 @@ object CineStreamExtractors {
             "$api/subtitles/movie/$imdbId.json"
         }
 
-        val json = app.get(url, timeout = 100000L).text
+        val json = app.get(url, timeout = 8L).text
         val subtitleResponse = parseJson<StremioSubtitleResponse>(json)
 
         subtitleResponse.subtitles.forEach {
@@ -3001,7 +3234,7 @@ object CineStreamExtractors {
             "$api/stream/series/$imdbId:$season:$episode.json"
         }
 
-        val res = app.get(url, timeout = 100000L).parsedSafe<TorrentioResponse>()
+        val res = app.get(url, timeout = 8L).parsedSafe<TorrentioResponse>()
 
         res?.streams?.forEach { stream ->
 
@@ -3967,12 +4200,12 @@ object CineStreamExtractors {
         val languages = app.get("$anidbAPI/api/frontend/episode/$episodeId/languages")
             .parsedSafe<AnidbLanguagesResponse>()?.languages ?: return
 
-        languages.forEach { language ->
-            val embedUrl = language.embedUrl ?: return@forEach
+        languages.safeAmap { language ->
+            val embedUrl = language.embedUrl ?: return@safeAmap
             val isDub = language.code == "eng"
 
             val embedDoc = app.get(embedUrl).document
-            val videoUrl = Regex("""file:\s*'([^']+)'""").find(embedDoc.html())?.groupValues?.get(1) ?: return@forEach
+            val videoUrl = Regex("""file:\s*'([^']+)'""").find(embedDoc.html())?.groupValues?.get(1) ?: return@safeAmap
 
             callback.invoke(
                 newExtractorLink(
@@ -4390,36 +4623,26 @@ object CineStreamExtractors {
         val fibwatchSeEpisodeRegex = Regex("""s(\d{1,2})e(\d{1,3})""")
         val fibwatchDirectMediaRegex = Regex("""\.(mp4|mkv|m3u8)""", RegexOption.IGNORE_CASE)
 
-        val searchUrl = """$fibwatchBaseUrl/search?keyword=${URLEncoder.encode(title, "UTF-8")}&page_id=1"""
-
-        Log.d("Fibwatch", "searchUrl: $searchUrl")
-
-        val searchDoc = app.get(searchUrl, headers = fibwatchHeaders).document
-
-        val searchResults = searchDoc.select("div.video-thumb").mapNotNull { el ->
-            val href = el.selectFirst("a")?.attr("href") ?: return@mapNotNull null
-            val resultTitle = el.selectFirst("p.hptag")?.text()?.trim()
-                ?: el.selectFirst("div.video-thumb img")?.attr("alt")
-                ?: ""
-            resultTitle to href
-        }
-
-        Log.d("Fibwatch", "searchResults: $searchResults")
-
-        if (searchResults.isEmpty()) return
-
-        val titleLower = title.lowercase()
-        val match = searchResults.firstOrNull { it.first.lowercase().contains(titleLower) }
-            ?: searchResults.first()
-
-        Log.d("Fibwatch", "match: $match")
-
-        val detailUrl = if (match.second.startsWith("http")) match.second else fibwatchBaseUrl + match.second
-
-        Log.d("Fibwatch", "detailUrl: $detailUrl")
-
-        val detailDoc = app.get(detailUrl, headers = fibwatchHeaders).document
-        val videoId = detailDoc.selectFirst("input#video-id")?.attr("value") ?: return
+        val cacheKeyFib = "fib|${title.lowercase().trim()}"
+        val videoId = getCachedSearch(cacheKeyFib) ?: run {
+            val searchUrl = """$fibwatchBaseUrl/search?keyword=${URLEncoder.encode(title, "UTF-8")}&page_id=1"""
+            Log.d("Fibwatch", "searchUrl: $searchUrl")
+            val searchDoc = app.get(searchUrl, headers = fibwatchHeaders, timeout = 8L).document
+            val searchResults = searchDoc.select("div.video-thumb").mapNotNull { el ->
+                val href = el.selectFirst("a")?.attr("href") ?: return@mapNotNull null
+                val resultTitle = el.selectFirst("p.hptag")?.text()?.trim()
+                    ?: el.selectFirst("div.video-thumb img")?.attr("alt")
+                    ?: ""
+                resultTitle to href
+            }
+            if (searchResults.isEmpty()) return@run null
+            val titleLower = title.lowercase()
+            val match = searchResults.firstOrNull { it.first.lowercase().contains(titleLower) }
+                ?: searchResults.first()
+            val detailUrl = if (match.second.startsWith("http")) match.second else fibwatchBaseUrl + match.second
+            val detailDoc = app.get(detailUrl, headers = fibwatchHeaders, timeout = 8L).document
+            detailDoc.selectFirst("input#video-id")?.attr("value")?.also { putCachedSearch(cacheKeyFib, it) }
+        } ?: return
 
         Log.d("Fibwatch", "videoId: $videoId")
 

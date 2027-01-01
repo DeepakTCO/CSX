@@ -48,45 +48,45 @@ object ProviderRegistry {
         // ── Direct HTTP Providers ─────────────────────────────────
         ProviderDef(
             key = "p_showbox", displayName = "ShowBox",
-            executeStandard = { res, subCb, cb -> invokeShowbox(res.imdbId, res.season, res.episode, subCb, cb) },
-            executeAnime = { res, subCb, cb -> invokeShowbox(res.imdbId, res.imdbSeason, res.imdbEpisode, subCb, cb) }
+            executeStandard = { res, subCb, cb -> if (!res.imdbId.isNullOrBlank()) invokeShowbox(res.imdbId, res.season, res.episode, subCb, cb) },
+            executeAnime = { res, subCb, cb -> if (!res.imdbId.isNullOrBlank()) invokeShowbox(res.imdbId, res.imdbSeason, res.imdbEpisode, subCb, cb) }
         ),
         ProviderDef(
             key = "p_vidrock", displayName = "Vidrock",
-            executeStandard = { res, _, cb -> invokeVidrock(res.tmdbId, res.season, res.episode, cb) }
+            executeStandard = { res, _, cb -> if (res.tmdbId != null) invokeVidrock(res.tmdbId, res.season, res.episode, cb) }
         ),
         ProviderDef(
             key = "p_moviebox", displayName = "Moviebox",
-            executeStandard = { res, subCb, cb -> invokeMoviebox(res.title, res.season, res.episode, subCb, cb) },
-            executeAnime = { res, subCb, cb -> invokeMoviebox(res.imdbTitle, res.imdbSeason, res.imdbEpisode, subCb, cb) }
+            executeStandard = { res, subCb, cb -> if (!res.title.isNullOrBlank()) invokeMoviebox(res.title, res.season, res.episode, subCb, cb) },
+            executeAnime = { res, subCb, cb -> if (!res.imdbTitle.isNullOrBlank()) invokeMoviebox(res.imdbTitle, res.imdbSeason, res.imdbEpisode, subCb, cb) }
         ),
         ProviderDef(
             key = "p_movieblast", displayName = "MovieBlast",
-            executeStandard = { res, subCb, cb -> invokeMovieBlast(res.title, res.season, res.episode, subCb, cb) },
+            executeStandard = { res, subCb, cb -> if (!res.title.isNullOrBlank()) invokeMovieBlast(res.title, res.season, res.episode, subCb, cb) },
         ),
         ProviderDef(
             key = "p_fibwatch", displayName = "Fibwatch",
-            executeStandard = { res, subCb, cb -> invokeFibwatch(res.title, res.season, res.episode, subCb, cb) },
+            executeStandard = { res, subCb, cb -> if (!res.title.isNullOrBlank()) invokeFibwatch(res.title, res.season, res.episode, subCb, cb) },
         ),
         ProviderDef(
             key = "p_allmovieland", displayName = "Allmovieland",
-            executeStandard = { res, _, cb -> invokeAllmovieland(res.imdbId, res.season, res.episode, cb) },
+            executeStandard = { res, _, cb -> if (!res.imdbId.isNullOrBlank()) invokeAllmovieland(res.imdbId, res.season, res.episode, cb) },
         ),
         ProviderDef(
             key = "p_hdhub4u", displayName = "Hdhub4u",
-            executeStandard = { res, subCb, cb -> invokeHdhub4u(res.imdbId, res.season, res.episode, subCb ,cb) },
+            executeStandard = { res, subCb, cb -> if (!res.imdbId.isNullOrBlank()) invokeHdhub4u(res.imdbId, res.season, res.episode, subCb, cb) },
         ),
         ProviderDef(
             key = "p_hexa", displayName = "Hexa",
-            executeStandard = { res, _, cb -> invokeHexa(res.tmdbId, res.season, res.episode, cb) },
+            executeStandard = { res, _, cb -> if (res.tmdbId != null) invokeHexa(res.tmdbId, res.season, res.episode, cb) },
         ),
         ProviderDef(
             key = "p_fshare", displayName = "Fshare",
-            executeStandard = { res, subCb, cb -> if (res.season == null) invokeFshare(res.title, res.imdbId, subCb, cb) }
+            executeStandard = { res, subCb, cb -> if (res.season == null && !res.imdbId.isNullOrBlank()) invokeFshare(res.title, res.imdbId, subCb, cb) }
         ),
         ProviderDef(
             key = "p_videasy", displayName = "Videasy",
-            executeStandard = { res, subCb, cb -> invokeVideasy(res.title, res.tmdbId, res.imdbId, res.year, res.season, res.episode, subCb, cb) }
+            executeStandard = { res, subCb, cb -> if (res.tmdbId != null || !res.imdbId.isNullOrBlank()) invokeVideasy(res.title, res.tmdbId, res.imdbId, res.year, res.season, res.episode, subCb, cb) }
         ),
         // ProviderDef(
         //     key = "p_vidlink", displayName = "Vidlink",
@@ -94,159 +94,159 @@ object ProviderRegistry {
         // ),
         ProviderDef(
             key = "p_vaplayer", displayName = "VaPlayer",
-            executeStandard = { res, subCb, cb -> invokeVaPlayer(res.imdbId, res.season, res.episode, subCb, cb) },
-            executeAnime = { res, subCb, cb -> invokeVaPlayer(res.imdbId, res.imdbSeason, res.imdbEpisode, subCb, cb) }
+            executeStandard = { res, subCb, cb -> if (!res.imdbId.isNullOrBlank()) invokeVaPlayer(res.imdbId, res.season, res.episode, subCb, cb) },
+            executeAnime = { res, subCb, cb -> if (!res.imdbId.isNullOrBlank()) invokeVaPlayer(res.imdbId, res.imdbSeason, res.imdbEpisode, subCb, cb) }
         ),
         ProviderDef(
             key = "p_vidzee", displayName = "Vidzee",
-            executeStandard = { res, subCb, cb -> invokeVidzee(res.tmdbId, res.season, res.episode, subCb, cb) }
+            executeStandard = { res, subCb, cb -> if (res.tmdbId != null) invokeVidzee(res.tmdbId, res.season, res.episode, subCb, cb) }
         ),
         ProviderDef(
             key = "p_peachify", displayName = "Peachify",
-            executeStandard = { res, _, cb -> invokePeachify(res.tmdbId, res.season, res.episode, cb) }
+            executeStandard = { res, _, cb -> if (res.tmdbId != null) invokePeachify(res.tmdbId, res.season, res.episode, cb) }
         ),
         ProviderDef(
             key = "p_vidfastpro", displayName = "VidFastPro",
-            executeStandard = { res, subCb, cb -> invokeVidFastPro(res.tmdbId, res.season, res.episode, subCb, cb) }
+            executeStandard = { res, subCb, cb -> if (res.tmdbId != null) invokeVidFastPro(res.tmdbId, res.season, res.episode, subCb, cb) }
         ),
         ProviderDef(
             key = "p_cinejoy", displayName = "Cinejoy",
-            executeStandard = { res, subCb, cb -> invokeCinejoy(res.title, res.imdbId ,res.tmdbId, res.year ,res.season, res.episode, subCb, cb) }
+            executeStandard = { res, subCb, cb -> if (res.tmdbId != null || !res.imdbId.isNullOrBlank()) invokeCinejoy(res.title, res.imdbId, res.tmdbId, res.year, res.season, res.episode, subCb, cb) }
         ),
         ProviderDef(
             key = "p_vidcore", displayName = "Vidcore",
-            executeStandard = { res, subCb, cb -> invokeVidcore(res.tmdbId, res.season, res.episode, subCb, cb) }
+            executeStandard = { res, subCb, cb -> if (res.tmdbId != null) invokeVidcore(res.tmdbId, res.season, res.episode, subCb, cb) }
         ),
         ProviderDef(
             key = "p_av1encodes", displayName = "Av1encodes",
-            executeAnime = { res, _, cb -> invokeAv1encodes(res.imdbTitle, res.imdbSeason, res.imdbEpisode, cb) }
+            executeAnime = { res, _, cb -> if (!res.imdbTitle.isNullOrBlank()) invokeAv1encodes(res.imdbTitle, res.imdbSeason, res.imdbEpisode, cb) }
         ),
         ProviderDef(
             key = "p_castle", displayName = "Castle",
-            executeStandard = { res, subCb, cb -> invokeCastle(res.title, res.season, res.episode, subCb, cb) },
-            executeAnime = { res, subCb, cb -> invokeCastle(res.imdbTitle, res.imdbSeason, res.imdbEpisode, subCb, cb) }
+            executeStandard = { res, subCb, cb -> if (!res.title.isNullOrBlank()) invokeCastle(res.title, res.season, res.episode, subCb, cb) },
+            executeAnime = { res, subCb, cb -> if (!res.imdbTitle.isNullOrBlank()) invokeCastle(res.imdbTitle, res.imdbSeason, res.imdbEpisode, subCb, cb) }
         ),
         ProviderDef(
             key = "p_reanime", displayName = "Reanime",
-            executeAnime = { res, subCb, cb -> invokeReanime(res.anilistId, res.episode, subCb, cb) }
+            executeAnime = { res, subCb, cb -> if (res.anilistId != null) invokeReanime(res.anilistId, res.episode, subCb, cb) }
         ),
         ProviderDef(
             key = "p_just4anime", displayName = "Just4Anime",
-            executeAnime = { res, subCb, cb -> invokeJust4Anime(res.anilistId, res.episode, subCb, cb) }
+            executeAnime = { res, subCb, cb -> if (res.anilistId != null) invokeJust4Anime(res.anilistId, res.episode, subCb, cb) }
         ),
         ProviderDef(
             key = "p_zinkmovies", displayName = "Zinkmovies",
-            executeStandard = { res, subCb, cb -> invokeZinkmovies(res.title, res.year, res.season, res.episode, subCb, cb) },
-            executeAnime = { res, subCb, cb -> invokeZinkmovies(res.imdbTitle, res.imdbYear, res.imdbSeason, res.imdbEpisode, subCb, cb) }
+            executeStandard = { res, subCb, cb -> if (!res.title.isNullOrBlank()) invokeZinkmovies(res.title, res.year, res.season, res.episode, subCb, cb) },
+            executeAnime = { res, subCb, cb -> if (!res.imdbTitle.isNullOrBlank()) invokeZinkmovies(res.imdbTitle, res.imdbYear, res.imdbSeason, res.imdbEpisode, subCb, cb) }
         ),
         ProviderDef(
             key = "p_bollywood", displayName = "Gramcinema",
-            executeStandard = { res, _, cb -> invokeBollywood(res.title, res.year, res.season, res.episode, cb) },
-            executeAnime = { res, _, cb -> invokeBollywood(res.imdbTitle, res.imdbYear, res.imdbSeason, res.imdbEpisode, cb) }
+            executeStandard = { res, _, cb -> if (!res.title.isNullOrBlank()) invokeBollywood(res.title, res.year, res.season, res.episode, cb) },
+            executeAnime = { res, _, cb -> if (!res.imdbTitle.isNullOrBlank()) invokeBollywood(res.imdbTitle, res.imdbYear, res.imdbSeason, res.imdbEpisode, cb) }
         ),
         ProviderDef(
             key = "p_vegamovies", displayName = "VegaMovies",
-            executeStandard = { res, subCb, cb -> if (!res.isBollywood) invokeVegamovies("VegaMovies", res.imdbId, res.season, res.episode, subCb, cb) },
-            executeAnime = { res, subCb, cb -> invokeVegamovies("VegaMovies", res.imdbId, res.imdbSeason, res.imdbEpisode, subCb, cb) }
+            executeStandard = { res, subCb, cb -> if (!res.isBollywood && !res.imdbId.isNullOrBlank()) invokeVegamovies("VegaMovies", res.imdbId, res.season, res.episode, subCb, cb) },
+            executeAnime = { res, subCb, cb -> if (!res.imdbId.isNullOrBlank()) invokeVegamovies("VegaMovies", res.imdbId, res.imdbSeason, res.imdbEpisode, subCb, cb) }
         ),
         ProviderDef(
             key = "p_rogmovies", displayName = "RogMovies",
-            executeStandard = { res, subCb, cb -> if (res.isBollywood) invokeVegamovies("RogMovies", res.imdbId, res.season, res.episode, subCb, cb) }
+            executeStandard = { res, subCb, cb -> if (res.isBollywood && !res.imdbId.isNullOrBlank()) invokeVegamovies("RogMovies", res.imdbId, res.season, res.episode, subCb, cb) }
         ),
         ProviderDef(
             key = "p_bollyflix", displayName = "Bollyflix",
-            executeStandard = { res, subCb, cb -> invokeBollyflix(res.imdbId, res.season, res.episode, subCb, cb) },
-            executeAnime = { res, subCb, cb -> invokeBollyflix(res.imdbId, res.imdbSeason, res.imdbEpisode, subCb, cb) }
+            executeStandard = { res, subCb, cb -> if (!res.imdbId.isNullOrBlank()) invokeBollyflix(res.imdbId, res.season, res.episode, subCb, cb) },
+            executeAnime = { res, subCb, cb -> if (!res.imdbId.isNullOrBlank()) invokeBollyflix(res.imdbId, res.imdbSeason, res.imdbEpisode, subCb, cb) }
         ),
         ProviderDef(
             key = "p_topmovies", displayName = "TopMovies",
-            executeStandard = { res, subCb, cb -> if (res.isBollywood) invokeTopMovies(res.imdbId, res.season, res.episode, subCb, cb) }
+            executeStandard = { res, subCb, cb -> if (res.isBollywood && !res.imdbId.isNullOrBlank()) invokeTopMovies(res.imdbId, res.season, res.episode, subCb, cb) }
         ),
         ProviderDef(
             key = "p_vidup", displayName = "Vidup",
-            executeStandard = { res, subCb, cb -> invokeVidup(res.tmdbId, res.season, res.episode, subCb, cb) }
+            executeStandard = { res, subCb, cb -> if (res.tmdbId != null) invokeVidup(res.tmdbId, res.season, res.episode, subCb, cb) }
         ),
         ProviderDef(
             key = "p_meowtv", displayName = "Meowtv",
-            executeStandard = { res, subCb, cb -> invokeMeowtv(res.tmdbId, res.season, res.episode, subCb, cb) }
+            executeStandard = { res, subCb, cb -> if (res.tmdbId != null) invokeMeowtv(res.tmdbId, res.season, res.episode, subCb, cb) }
         ),
         ProviderDef(
             key = "p_moviesmod", displayName = "Moviesmod",
-            executeStandard = { res, subCb, cb -> if (!res.isBollywood) invokeMoviesmod(res.imdbId, res.season, res.episode, subCb, cb) },
-            executeAnime = { res, subCb, cb -> invokeMoviesmod(res.imdbId, res.imdbSeason, res.imdbEpisode, subCb, cb) }
+            executeStandard = { res, subCb, cb -> if (!res.isBollywood && !res.imdbId.isNullOrBlank()) invokeMoviesmod(res.imdbId, res.season, res.episode, subCb, cb) },
+            executeAnime = { res, subCb, cb -> if (!res.imdbId.isNullOrBlank()) invokeMoviesmod(res.imdbId, res.imdbSeason, res.imdbEpisode, subCb, cb) }
         ),
         ProviderDef(
             key = "p_movies4u", displayName = "Movies4u",
-            executeStandard = { res, subCb, cb -> invokeMovies4u(res.imdbId, res.title, res.year, res.season, res.episode, subCb, cb) },
-            executeAnime = { res, subCb, cb -> invokeMovies4u(res.imdbId, res.imdbTitle, res.imdbYear, res.imdbSeason, res.imdbEpisode, subCb, cb) }
+            executeStandard = { res, subCb, cb -> if (!res.imdbId.isNullOrBlank() || !res.title.isNullOrBlank()) invokeMovies4u(res.imdbId, res.title, res.year, res.season, res.episode, subCb, cb) },
+            executeAnime = { res, subCb, cb -> if (!res.imdbId.isNullOrBlank() || !res.imdbTitle.isNullOrBlank()) invokeMovies4u(res.imdbId, res.imdbTitle, res.imdbYear, res.imdbSeason, res.imdbEpisode, subCb, cb) }
         ),
         ProviderDef(
             key = "p_dudefilms", displayName = "Dudefilms",
-            executeStandard = { res, subCb, cb -> invokeDudefilms(res.imdbId, res.season, res.episode, subCb, cb) },
-            executeAnime = { res, subCb, cb -> invokeDudefilms(res.imdbId, res.imdbSeason, res.imdbEpisode, subCb, cb) }
+            executeStandard = { res, subCb, cb -> if (!res.imdbId.isNullOrBlank()) invokeDudefilms(res.imdbId, res.season, res.episode, subCb, cb) },
+            executeAnime = { res, subCb, cb -> if (!res.imdbId.isNullOrBlank()) invokeDudefilms(res.imdbId, res.imdbSeason, res.imdbEpisode, subCb, cb) }
         ),
         ProviderDef(
             key = "p_uhdmovies", displayName = "UHDMovies",
-            executeStandard = { res, subCb, cb -> if (!res.isBollywood) invokeUhdmovies(res.title, res.year, res.season, res.episode, cb, subCb) },
-            executeAnime = { res, subCb, cb -> invokeUhdmovies(res.imdbTitle, res.imdbYear, res.imdbSeason, res.imdbEpisode, cb, subCb) }
+            executeStandard = { res, subCb, cb -> if (!res.isBollywood && !res.title.isNullOrBlank()) invokeUhdmovies(res.title, res.year, res.season, res.episode, cb, subCb) },
+            executeAnime = { res, subCb, cb -> if (!res.imdbTitle.isNullOrBlank()) invokeUhdmovies(res.imdbTitle, res.imdbYear, res.imdbSeason, res.imdbEpisode, cb, subCb) }
         ),
         ProviderDef(
             key = "p_moviesdrive", displayName = "MoviesDrive",
-            executeStandard = { res, subCb, cb -> invokeMoviesdrive(res.title, res.imdbId, res.season, res.episode, subCb, cb) },
-            executeAnime = { res, subCb, cb -> invokeMoviesdrive(res.imdbTitle, res.imdbId, res.imdbSeason, res.imdbEpisode, subCb, cb) }
+            executeStandard = { res, subCb, cb -> if (!res.imdbId.isNullOrBlank()) invokeMoviesdrive(res.title, res.imdbId, res.season, res.episode, subCb, cb) },
+            executeAnime = { res, subCb, cb -> if (!res.imdbId.isNullOrBlank()) invokeMoviesdrive(res.imdbTitle, res.imdbId, res.imdbSeason, res.imdbEpisode, subCb, cb) }
         ),
         ProviderDef(
             key = "p_hindmoviez", displayName = "Hindmoviez",
-            executeStandard = { res, subCb, cb -> if (!res.isBollywood) invokeHindmoviez(res.imdbId, res.season, res.episode, subCb, cb) },
-            executeAnime = { res, subCb, cb -> invokeHindmoviez(res.imdbId, res.imdbSeason, res.imdbEpisode, subCb, cb) }
+            executeStandard = { res, subCb, cb -> if (!res.isBollywood && !res.imdbId.isNullOrBlank()) invokeHindmoviez(res.imdbId, res.season, res.episode, subCb, cb) },
+            executeAnime = { res, subCb, cb -> if (!res.imdbId.isNullOrBlank()) invokeHindmoviez(res.imdbId, res.imdbSeason, res.imdbEpisode, subCb, cb) }
         ),
         ProviderDef(
             key = "p_4khdhub", displayName = "4KHDHub",
-            executeStandard = { res, subCb, cb -> if (!res.isBollywood) invoke4khdhub(res.title, res.year, res.season, res.episode, subCb, cb) },
-            executeAnime = { res, subCb, cb -> invoke4khdhub(res.imdbTitle, res.imdbYear, res.imdbSeason, res.imdbEpisode, subCb, cb) }
+            executeStandard = { res, subCb, cb -> if (!res.isBollywood && !res.title.isNullOrBlank()) invoke4khdhub(res.title, res.year, res.season, res.episode, subCb, cb) },
+            executeAnime = { res, subCb, cb -> if (!res.imdbTitle.isNullOrBlank()) invoke4khdhub(res.imdbTitle, res.imdbYear, res.imdbSeason, res.imdbEpisode, subCb, cb) }
         ),
         ProviderDef(
             key = "p_primesrc", displayName = "PrimeSrc",
-            executeStandard = { res, subCb, cb -> invokePrimeSrc(res.imdbId, res.season, res.episode, subCb, cb) },
-            executeAnime = { res, subCb, cb -> invokePrimeSrc(res.imdbId, res.imdbSeason, res.imdbEpisode, subCb, cb) }
+            executeStandard = { res, subCb, cb -> if (!res.imdbId.isNullOrBlank()) invokePrimeSrc(res.imdbId, res.season, res.episode, subCb, cb) },
+            executeAnime = { res, subCb, cb -> if (!res.imdbId.isNullOrBlank()) invokePrimeSrc(res.imdbId, res.imdbSeason, res.imdbEpisode, subCb, cb) }
         ),
         ProviderDef(
             key = "p_projectfreetv", displayName = "ProjectFreeTV",
-            executeStandard = { res, subCb, cb -> invokeProjectfreetv(res.title, res.airedYear ?: res.year, res.season, res.episode, subCb, cb) }
+            executeStandard = { res, subCb, cb -> if (!res.title.isNullOrBlank()) invokeProjectfreetv(res.title, res.airedYear ?: res.year, res.season, res.episode, subCb, cb) }
         ),
         ProviderDef(
             key = "p_mlsbd", displayName = "Mlsbd",
-            executeStandard = { res, subCb, cb -> invokeMlsbd(res.title, res.airedYear ?: res.year, res.season, subCb, cb) }
+            executeStandard = { res, subCb, cb -> if (!res.title.isNullOrBlank()) invokeMlsbd(res.title, res.airedYear ?: res.year, res.season, subCb, cb) }
         ),
         ProviderDef(
             key = "p_levidia", displayName = "Levidia",
-            executeStandard = { res, subCb, cb -> invokeLevidia(res.title, res.year, res.season, res.episode, subCb, cb) },
+            executeStandard = { res, subCb, cb -> if (!res.title.isNullOrBlank()) invokeLevidia(res.title, res.year, res.season, res.episode, subCb, cb) },
         ),
         ProviderDef(
             key = "p_animesalt", displayName = "Animesalt",
-            executeStandard = { res, subCb, cb -> if (res.isAnime || res.isCartoon) invokeAnimesalt(res.title, res.season, res.episode, subCb, cb) },
-            executeAnime = { res, subCb, cb -> invokeAnimesalt(res.imdbTitle, res.imdbSeason, res.imdbEpisode, subCb, cb) }
+            executeStandard = { res, subCb, cb -> if ((res.isAnime || res.isCartoon) && !res.title.isNullOrBlank()) invokeAnimesalt(res.title, res.season, res.episode, subCb, cb) },
+            executeAnime = { res, subCb, cb -> if (!res.imdbTitle.isNullOrBlank()) invokeAnimesalt(res.imdbTitle, res.imdbSeason, res.imdbEpisode, subCb, cb) }
         ),
         ProviderDef(
             key = "p_m4ufree", displayName = "M4ufree",
-            executeStandard = { res, subCb, cb -> invokeM4ufree(res.title, res.year, res.season, res.episode, subCb, cb) },
+            executeStandard = { res, subCb, cb -> if (!res.title.isNullOrBlank()) invokeM4ufree(res.title, res.year, res.season, res.episode, subCb, cb) },
         ),
         ProviderDef(
             key = "p_multimovies", displayName = "Multimovies",
-            executeStandard = { res, subCb, cb -> invokeMultimovies(res.title, res.season, res.episode, subCb, cb) },
-            executeAnime = { res, subCb, cb -> invokeMultimovies(res.imdbTitle, res.imdbSeason, res.imdbEpisode, subCb, cb) }
+            executeStandard = { res, subCb, cb -> if (!res.title.isNullOrBlank()) invokeMultimovies(res.title, res.season, res.episode, subCb, cb) },
+            executeAnime = { res, subCb, cb -> if (!res.imdbTitle.isNullOrBlank()) invokeMultimovies(res.imdbTitle, res.imdbSeason, res.imdbEpisode, subCb, cb) }
         ),
         ProviderDef(
             key = "p_akwam", displayName = "Akwam",
-            executeStandard = { res, subCb, cb -> invokeAkwam(res.imdbId, res.title, res.airedYear ?: res.year, res.season, res.episode, subCb, cb) }
+            executeStandard = { res, subCb, cb -> if (!res.imdbId.isNullOrBlank() || !res.title.isNullOrBlank()) invokeAkwam(res.imdbId, res.title, res.airedYear ?: res.year, res.season, res.episode, subCb, cb) }
         ),
         ProviderDef(
             key = "p_rtally", displayName = "Rtally",
-            executeStandard = { res, subCb, cb -> invokeRtally(res.title, res.season, res.episode, subCb, cb) }
+            executeStandard = { res, subCb, cb -> if (!res.title.isNullOrBlank()) invokeRtally(res.title, res.season, res.episode, subCb, cb) }
         ),
         ProviderDef(
             key = "p_asiaflix", displayName = "Asiaflix",
-            executeStandard = { res, subCb, cb -> if (!res.isAnime) invokeAsiaflix(res.title, res.season, res.episode, res.airedYear ?: res.year, subCb, cb) }
+            executeStandard = { res, subCb, cb -> if (!res.isAnime && !res.title.isNullOrBlank()) invokeAsiaflix(res.title, res.season, res.episode, res.airedYear ?: res.year, subCb, cb) }
         ),
         ProviderDef(
             key = "p_skymovies", displayName = "SkyMovies",
